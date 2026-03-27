@@ -22,11 +22,10 @@ export function Home({ learner, onStartModule }: HomeProps) {
     return learner.modules[moduleId];
   }
 
-  const overallMastery = completedCount > 0
+  const completedModules = Object.values(learner.modules).filter(m => m.completed);
+  const overallMastery = completedModules.length > 0
     ? Math.round(
-        Object.values(learner.modules)
-          .filter(m => m.completed)
-          .reduce((sum, m) => sum + m.score / m.totalQuestions, 0) / completedCount * 100
+        completedModules.reduce((sum, m) => sum + m.score / m.totalQuestions, 0) / completedModules.length * 100
       )
     : 0;
 
@@ -34,32 +33,33 @@ export function Home({ learner, onStartModule }: HomeProps) {
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100">
       <header className="bg-white border-b border-slate-200 shadow-sm">
         <div className="max-w-2xl mx-auto px-4 py-5">
-          <div className="flex items-center gap-3 mb-1">
+          <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-sm">
               <Shapes size={22} className="text-white" />
             </div>
             <div>
               <h1 className="text-xl font-extrabold text-slate-900 leading-tight">Symmetry Tutor</h1>
-              <p className="text-xs text-slate-500">Grade 7 · NCERT Chapter 14</p>
+              <p className="text-xs text-slate-500">Grade 7 · NCERT Chapter 14 · Adaptive Learning</p>
             </div>
           </div>
         </div>
       </header>
 
       <main className="max-w-2xl mx-auto px-4 py-6">
+        {/* Student progress card */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 mb-6">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-lg">
+            <div className="w-12 h-12 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-lg flex-shrink-0">
               {learner.studentName.charAt(0).toUpperCase()}
             </div>
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <p className="font-bold text-slate-800">{learner.studentName}</p>
               <p className="text-sm text-slate-500">
                 {completedCount}/{totalModules} modules completed
                 {completedCount > 0 && ` · ${overallMastery}% avg mastery`}
               </p>
             </div>
-            <div className="text-right">
+            <div className="text-right flex-shrink-0">
               <div className="text-2xl font-extrabold text-indigo-600">{completedCount}</div>
               <div className="text-xs text-slate-500">done</div>
             </div>
@@ -72,12 +72,13 @@ export function Home({ learner, onStartModule }: HomeProps) {
           </div>
         </div>
 
+        {/* Module list */}
         <div className="mb-4">
           <h2 className="text-sm font-bold text-slate-500 uppercase tracking-wider">Modules</h2>
-          <p className="text-xs text-slate-400 mt-0.5">Complete modules in order to unlock the next one.</p>
+          <p className="text-xs text-slate-400 mt-0.5">Complete modules in order to unlock the next.</p>
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-4 mb-6">
           {modules.map((mod, idx) => (
             <ModuleCard
               key={mod.id}
@@ -89,17 +90,30 @@ export function Home({ learner, onStartModule }: HomeProps) {
           ))}
         </div>
 
-        <div className="mt-8 bg-indigo-50 border border-indigo-200 rounded-2xl px-5 py-4">
+        {/* How it works */}
+        <div className="bg-indigo-50 border border-indigo-200 rounded-2xl px-5 py-4">
           <div className="flex items-start gap-3">
             <GraduationCap size={20} className="text-indigo-600 mt-0.5 flex-shrink-0" />
             <div>
-              <p className="text-sm font-semibold text-indigo-800 mb-1">How this works</p>
-              <ul className="text-xs text-indigo-700 space-y-1 leading-relaxed">
-                <li>• Answer questions in each module.</li>
-                <li>• Get one wrong? You'll get a similar question to try again (up to 3 tries).</li>
-                <li>• After 3 wrong attempts, you'll see a brief lesson, then practice questions.</li>
-                <li>• Complete all modules to master Chapter 14 Symmetry!</li>
-              </ul>
+              <p className="text-sm font-semibold text-indigo-800 mb-2">How the adaptive system works</p>
+              <ol className="text-xs text-indigo-700 space-y-1.5 leading-relaxed list-none">
+                <li>
+                  <span className="inline-block w-5 h-5 rounded-full bg-indigo-200 text-indigo-800 text-center leading-5 font-bold mr-1.5 text-[10px]">1</span>
+                  You get a question. Answer it correctly → move forward and earn a point.
+                </li>
+                <li>
+                  <span className="inline-block w-5 h-5 rounded-full bg-amber-200 text-amber-800 text-center leading-5 font-bold mr-1.5 text-[10px]">2</span>
+                  Wrong? A <strong>similar question</strong> on the same concept is shown (Retry 1).
+                </li>
+                <li>
+                  <span className="inline-block w-5 h-5 rounded-full bg-amber-300 text-amber-900 text-center leading-5 font-bold mr-1.5 text-[10px]">3</span>
+                  Still wrong? Another <strong>similar question</strong> is shown (Retry 2).
+                </li>
+                <li>
+                  <span className="inline-block w-5 h-5 rounded-full bg-blue-200 text-blue-800 text-center leading-5 font-bold mr-1.5 text-[10px]">4</span>
+                  Wrong all 3 times? A <strong>short lesson</strong> explains the concept, then you move on.
+                </li>
+              </ol>
             </div>
           </div>
         </div>

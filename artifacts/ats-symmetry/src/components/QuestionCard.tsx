@@ -1,30 +1,34 @@
 import { useState } from "react";
 import { Question, RemediationQuestion } from "../data/questions";
-import { CheckCircle, XCircle, Lightbulb, BookOpen } from "lucide-react";
+import { CheckCircle, XCircle, Lightbulb, RefreshCw } from "lucide-react";
 
 interface QuestionCardProps {
   question: Question;
-  isRemedial?: boolean;
-  remedialQuestion?: RemediationQuestion;
-  remedialIndex?: number;
-  attemptNumber?: number;
+  retryQuestion?: RemediationQuestion;
+  stepLabel: string;
+  stepDescription: string | null;
+  attemptBadge: string | null;
   onAnswer: (answer: string, isCorrect: boolean) => void;
 }
 
 export function QuestionCard({
   question,
-  isRemedial = false,
-  remedialQuestion,
-  remedialIndex,
-  attemptNumber = 1,
+  retryQuestion,
+  stepLabel,
+  stepDescription,
+  attemptBadge,
   onAnswer
 }: QuestionCardProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [showHint, setShowHint] = useState(false);
 
-  const displayQuestion = isRemedial && remedialQuestion ? remedialQuestion : question;
-  const correctAnswer = isRemedial && remedialQuestion ? remedialQuestion.correctAnswer : question.correctAnswer;
+  // If this is a retry, show the remedial question; otherwise show the main question
+  const displayQ = retryQuestion
+    ? { question: retryQuestion.question, options: retryQuestion.options, correctAnswer: retryQuestion.correctAnswer }
+    : { question: question.question, options: question.options, correctAnswer: question.correctAnswer };
+
+  const isRetry = !!retryQuestion;
 
   function handleSelect(option: string) {
     if (submitted) return;
@@ -36,75 +40,80 @@ export function QuestionCard({
     setSubmitted(true);
   }
 
-  function handleNext() {
+  function handleContinue() {
     if (!selected) return;
-    onAnswer(selected, selected === correctAnswer);
+    onAnswer(selected, selected === displayQ.correctAnswer);
   }
 
-  const isCorrect = submitted && selected === correctAnswer;
-  const isWrong = submitted && selected !== correctAnswer;
+  const isCorrect = submitted && selected === displayQ.correctAnswer;
+  const isWrong = submitted && selected !== displayQ.correctAnswer;
 
-  function getBadgeLabel() {
-    if (isRemedial) {
-      return `Practice Question ${(remedialIndex ?? 0) + 1}`;
-    }
-    if (attemptNumber === 1) return "Main Question";
-    if (attemptNumber === 2) return "Try Again — Same Difficulty";
-    if (attemptNumber === 3) return "One More Try!";
-    return "Question";
-  }
-
-  function getDifficultyColor(difficulty: string) {
-    if (difficulty === "easy") return "bg-green-100 text-green-800 border-green-200";
-    if (difficulty === "medium") return "bg-yellow-100 text-yellow-800 border-yellow-200";
+  function getDifficultyBadge() {
+    const d = question.difficulty;
+    if (d === "easy") return "bg-emerald-100 text-emerald-800 border-emerald-200";
+    if (d === "medium") return "bg-amber-100 text-amber-800 border-amber-200";
     return "bg-red-100 text-red-800 border-red-200";
   }
 
   return (
     <div className="bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
-      <div className="bg-gradient-to-r from-indigo-600 to-violet-600 px-6 py-4">
+      {/* Header */}
+      <div className={`px-6 py-4 ${isRetry ? "bg-gradient-to-r from-amber-500 to-orange-500" : "bg-gradient-to-r from-indigo-600 to-violet-600"}`}>
         <div className="flex items-center justify-between flex-wrap gap-2">
-          <span className="text-white font-medium text-sm opacity-90">{getBadgeLabel()}</span>
-          {!isRemedial && (
-            <span className={`text-xs font-semibold px-3 py-1 rounded-full border ${getDifficultyColor(question.difficulty)}`}>
+          <div className="flex items-center gap-2">
+            {isRetry && <RefreshCw size={15} className="text-white opacity-80" />}
+            <span className="text-white font-semibold text-sm">{stepLabel}</span>
+            {attemptBadge && (
+              <span className="text-xs bg-white/20 text-white px-2 py-0.5 rounded-full font-medium">
+                {attemptBadge}
+              </span>
+            )}
+          </div>
+          {!isRetry && (
+            <span className={`text-xs font-semibold px-3 py-1 rounded-full border ${getDifficultyBadge()}`}>
               {question.difficulty.charAt(0).toUpperCase() + question.difficulty.slice(1)}
             </span>
           )}
         </div>
+        {stepDescription && (
+          <p className="text-white/80 text-xs mt-1">{stepDescription}</p>
+        )}
       </div>
 
+      {/* Body */}
       <div className="px-6 py-5">
         <p className="text-slate-800 text-lg font-medium leading-relaxed mb-5">
-          {displayQuestion.question}
+          {displayQ.question}
         </p>
 
+        {/* Options */}
         <div className="space-y-3 mb-5">
-          {displayQuestion.options.map((option) => {
-            let cls = "w-full text-left px-4 py-3 rounded-xl border-2 font-medium transition-all duration-150 text-slate-700 cursor-pointer ";
+          {displayQ.options.map((option) => {
+            let cls = "w-full text-left px-4 py-3 rounded-xl border-2 font-medium transition-all duration-150 text-slate-700 ";
             if (!submitted) {
               cls += selected === option
-                ? "border-indigo-500 bg-indigo-50 text-indigo-800"
-                : "border-slate-200 bg-slate-50 hover:border-indigo-300 hover:bg-indigo-50";
+                ? "border-indigo-500 bg-indigo-50 text-indigo-800 cursor-pointer"
+                : "border-slate-200 bg-slate-50 hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer";
             } else {
-              if (option === correctAnswer) {
+              if (option === displayQ.correctAnswer) {
                 cls += "border-green-500 bg-green-50 text-green-800";
-              } else if (option === selected && option !== correctAnswer) {
+              } else if (option === selected && option !== displayQ.correctAnswer) {
                 cls += "border-red-400 bg-red-50 text-red-700";
               } else {
-                cls += "border-slate-200 bg-slate-50 opacity-60";
+                cls += "border-slate-200 bg-slate-50 opacity-50";
               }
             }
 
             return (
               <button key={option} className={cls} onClick={() => handleSelect(option)} disabled={submitted}>
                 <div className="flex items-center gap-3">
-                  {submitted && option === correctAnswer && (
+                  {submitted && option === displayQ.correctAnswer && (
                     <CheckCircle size={18} className="text-green-600 flex-shrink-0" />
                   )}
-                  {submitted && option === selected && option !== correctAnswer && (
+                  {submitted && option === selected && option !== displayQ.correctAnswer && (
                     <XCircle size={18} className="text-red-500 flex-shrink-0" />
                   )}
-                  {!(submitted && (option === correctAnswer || option === selected)) && (
+                  {!(submitted && (option === displayQ.correctAnswer || option === selected)) && (
                     <span className="w-5 h-5 rounded-full border-2 border-current flex-shrink-0 inline-block" />
                   )}
                   <span>{option}</span>
@@ -114,7 +123,8 @@ export function QuestionCard({
           })}
         </div>
 
-        {!submitted && !isRemedial && (
+        {/* Hint — only on main question, before submitting */}
+        {!isRetry && !submitted && (
           <button
             onClick={() => setShowHint(!showHint)}
             className="flex items-center gap-2 text-sm text-amber-600 hover:text-amber-700 mb-4 font-medium transition-colors"
@@ -123,52 +133,52 @@ export function QuestionCard({
             {showHint ? "Hide hint" : "Show hint"}
           </button>
         )}
-
-        {showHint && !submitted && !isRemedial && (
+        {!isRetry && showHint && !submitted && (
           <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 mb-4">
             <Lightbulb size={18} className="text-amber-500 mt-0.5 flex-shrink-0" />
             <p className="text-sm text-amber-800">{question.hint}</p>
           </div>
         )}
 
+        {/* Correct feedback */}
         {submitted && isCorrect && (
           <div className="flex items-start gap-3 bg-green-50 border border-green-200 rounded-xl px-4 py-3 mb-4">
             <CheckCircle size={18} className="text-green-600 mt-0.5 flex-shrink-0" />
             <div>
-              <p className="text-sm font-semibold text-green-800 mb-1">Correct!</p>
+              <p className="text-sm font-semibold text-green-800 mb-0.5">Correct!</p>
               <p className="text-sm text-green-700">{question.explanation}</p>
             </div>
           </div>
         )}
 
+        {/* Wrong feedback */}
         {submitted && isWrong && (
           <div className="flex items-start gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-3 mb-4">
             <XCircle size={18} className="text-red-500 mt-0.5 flex-shrink-0" />
             <div>
-              <p className="text-sm font-semibold text-red-700 mb-1">Not quite.</p>
+              <p className="text-sm font-semibold text-red-700 mb-0.5">Not quite.</p>
               <p className="text-sm text-red-600">{question.feedbackWrong}</p>
             </div>
           </div>
         )}
 
-        <div className="flex gap-3">
-          {!submitted ? (
-            <button
-              onClick={handleSubmit}
-              disabled={!selected}
-              className="flex-1 py-3 px-6 rounded-xl font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              Submit Answer
-            </button>
-          ) : (
-            <button
-              onClick={handleNext}
-              className="flex-1 py-3 px-6 rounded-xl font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-colors"
-            >
-              Continue →
-            </button>
-          )}
-        </div>
+        {/* Action button */}
+        {!submitted ? (
+          <button
+            onClick={handleSubmit}
+            disabled={!selected}
+            className="w-full py-3 px-6 rounded-xl font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            Submit Answer
+          </button>
+        ) : (
+          <button
+            onClick={handleContinue}
+            className="w-full py-3 px-6 rounded-xl font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-colors"
+          >
+            Continue →
+          </button>
+        )}
       </div>
     </div>
   );

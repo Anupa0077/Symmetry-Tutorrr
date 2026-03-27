@@ -1,14 +1,17 @@
 import { ModuleCard } from "../components/ModuleCard";
 import { modules } from "../data/questions";
 import { LearnerState, ModuleProgress } from "../data/learnerModel";
-import { GraduationCap, Shapes } from "lucide-react";
+import { GraduationCap, Shapes, LogOut } from "lucide-react";
+import type { LoggedInStudent } from "./Login";
 
 interface HomeProps {
   learner: LearnerState;
+  student: LoggedInStudent;
   onStartModule: (moduleId: string) => void;
+  onLogout: () => void;
 }
 
-export function Home({ learner, onStartModule }: HomeProps) {
+export function Home({ learner, student, onStartModule, onLogout }: HomeProps) {
   const completedCount = Object.values(learner.modules).filter(m => m.completed).length;
   const totalModules = modules.length;
 
@@ -37,10 +40,17 @@ export function Home({ learner, onStartModule }: HomeProps) {
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-sm">
               <Shapes size={22} className="text-white" />
             </div>
-            <div>
+            <div className="flex-1">
               <h1 className="text-xl font-extrabold text-slate-900 leading-tight">Symmetry Tutor</h1>
               <p className="text-xs text-slate-500">Grade 7 · NCERT Chapter 14 · Adaptive Learning</p>
             </div>
+            <button
+              onClick={onLogout}
+              className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-red-600 hover:bg-red-50 px-3 py-1.5 rounded-lg transition-colors font-medium"
+            >
+              <LogOut size={14} />
+              Sign out
+            </button>
           </div>
         </div>
       </header>
@@ -50,10 +60,11 @@ export function Home({ learner, onStartModule }: HomeProps) {
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 mb-6">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-lg flex-shrink-0">
-              {learner.studentName.charAt(0).toUpperCase()}
+              {student.username.charAt(0).toUpperCase()}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="font-bold text-slate-800">{learner.studentName}</p>
+              <p className="font-bold text-slate-800">{student.username}</p>
+              <p className="text-xs text-slate-400">ID #{student.id}</p>
               <p className="text-sm text-slate-500">
                 {completedCount}/{totalModules} modules completed
                 {completedCount > 0 && ` · ${overallMastery}% avg mastery`}

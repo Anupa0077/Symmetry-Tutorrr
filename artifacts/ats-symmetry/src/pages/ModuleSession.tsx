@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import { Module, Question } from "../data/questions";
 import { LearnerState } from "../data/learnerModel";
 import { QuestionCard } from "../components/QuestionCard";
@@ -6,35 +6,16 @@ import { RemedialContent } from "../components/RemedialContent";
 import { ModuleComplete } from "../components/ModuleComplete";
 import { ProgressBar } from "../components/ProgressBar";
 import { ArrowLeft } from "lucide-react";
+import type { LoggedInStudent } from "./Login";
 
 interface ModuleSessionProps {
   module: Module;
   learner: LearnerState;
+  student: LoggedInStudent;
   onComplete: (score: number, total: number) => void;
   onExit: () => void;
   onUpdateLearner: (updated: LearnerState) => void;
 }
-
-/**
- * Adaptive flow per question:
- *
- *  Step 1 — show the main question (from the question bank)
- *    → Correct: score +1, advance to next question
- *    → Wrong:   go to Step 2
- *
- *  Step 2 — show remedialQuestions[0]  (1st similar-difficulty retry)
- *    → Correct: advance to next question  (no score point — student needed help)
- *    → Wrong:   go to Step 3
- *
- *  Step 3 — show remedialQuestions[1]  (2nd similar-difficulty retry)
- *    → Correct: advance to next question
- *    → Wrong:   go to Step 4
- *
- *  Step 4 — show remedial content (explanatory lesson)
- *    → Student reads and clicks "Continue" → advance to next question
- *
- * Score only increments when the main question (Step 1) is answered correctly.
- */
 
 type Phase =
   | { kind: "main"; question: Question }
@@ -42,58 +23,111 @@ type Phase =
   | { kind: "remedial_content"; question: Question }
   | { kind: "complete" };
 
-export function ModuleSession({ module, learner, onComplete, onExit }: ModuleSessionProps) {
+async function recordAttempt(
+  studentId: number,
+  questionId: number,
+  moduleId: string,
+  hintsUsed: number,
+  wrongTrials: number,
+  explanationUsed: boolean
+) {
+  try {
+    await fetch("/api/attempts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ studentId, questionId, moduleId, hintsUsed, wrongTrials, explanationUsed }),
+    });
+  } catch {
+    // Fire-and-forget — don't block UX on network errors
+  }
+}
+
+export function ModuleSession({
+  module,
+  student,
+  onComplete,
+  onExit,
+}: ModuleSessionProps) {
   const questions = module.questions;
   const [questionIndex, setQuestionIndex] = useState(0);
   const [score, setScore] = useState(0);
   const [phase, setPhase] = useState<Phase>({ kind: "main", question: questions[0] });
 
+  // Per-question tracking
+  const hintsUsedRef = useRef(0);
+  const wrongTrialsRef = useRef(0);
+  const explanationUsedRef = useRef(false);
+
+  function resetTracking() {
+    hintsUsedRef.current = 0;
+    wrongTrialsRef.current = 0;
+    explanationUsedRef.current = false;
+  }
+
   const advanceToNext = useCallback(
-    (currentScore: number, currentIndex: number) => {
+    (currentScore: number, currentIndex: number, q: Question) => {
+      recordAttempt(
+        student.id,
+        q.id,
+        module.id,
+        hintsUsedRef.current,
+        wrongTrialsRef.current,
+        explanationUsedRef.current
+      );
       const nextIndex = currentIndex + 1;
       if (nextIndex >= questions.length) {
         setPhase({ kind: "complete" });
         onComplete(currentScore, questions.length);
       } else {
+        resetTracking();
         setQuestionIndex(nextIndex);
         setPhase({ kind: "main", question: questions[nextIndex] });
       }
     },
-    [questions, onComplete]
+    [questions, onComplete, module.id, student.id]
   );
 
-  function handleMainAnswer(answer: string, isCorrect: boolean) {
+  function handleMainAnswer(_answer: string, isCorrect: boolean) {
     if (phase.kind !== "main") return;
+    if (!isCorrect) wrongTrialsRef.current += 1;
     if (isCorrect) {
       const newScore = score + 1;
       setScore(newScore);
-      advanceToNext(newScore, questionIndex);
+      advanceToNext(newScore, questionIndex, phase.question);
     } else {
       setPhase({ kind: "retry", question: phase.question, retryIndex: 0 });
     }
   }
 
-  function handleRetryAnswer(answer: string, isCorrect: boolean) {
+  function handleRetryAnswer(_answer: string, isCorrect: boolean) {
     if (phase.kind !== "retry") return;
+    if (!isCorrect) wrongTrialsRef.current += 1;
     if (isCorrect) {
-      advanceToNext(score, questionIndex);
+      advanceToNext(score, questionIndex, phase.question);
     } else {
       if (phase.retryIndex === 0) {
         setPhase({ kind: "retry", question: phase.question, retryIndex: 1 });
       } else {
+        explanationUsedRef.current = true;
         setPhase({ kind: "remedial_content", question: phase.question });
       }
     }
   }
 
   function handleRemedialContinue() {
-    advanceToNext(score, questionIndex);
+    if (phase.kind !== "remedial_content") return;
+    advanceToNext(score, questionIndex, phase.question);
   }
 
   function handleRetry() {
+    resetTracking();
     setQuestionIndex(0);
     setScore(0);
     setPhase({ kind: "main", question: questions[0] });
+  }
+
+  function handleHintUsed() {
+    hintsUsedRef.current += 1;
   }
 
   const totalSteps = questions.length;
@@ -127,7 +161,6 @@ export function ModuleSession({ module, learner, onComplete, onExit }: ModuleSes
 
       <main className="max-w-xl mx-auto px-4 py-6">
 
-        {/* ─── Step 1: Main question ─── */}
         {phase.kind === "main" && (
           <QuestionCard
             key={`main-${phase.question.id}`}
@@ -136,10 +169,10 @@ export function ModuleSession({ module, learner, onComplete, onExit }: ModuleSes
             stepDescription={null}
             attemptBadge={null}
             onAnswer={handleMainAnswer}
+            onHintUsed={handleHintUsed}
           />
         )}
 
-        {/* ─── Step 2 / 3: Retry with remedialQuestions[0] or [1] ─── */}
         {phase.kind === "retry" && (
           <QuestionCard
             key={`retry-${phase.question.id}-${phase.retryIndex}`}
@@ -153,10 +186,10 @@ export function ModuleSession({ module, learner, onComplete, onExit }: ModuleSes
             }
             attemptBadge={phase.retryIndex === 0 ? "Retry 1" : "Retry 2"}
             onAnswer={handleRetryAnswer}
+            onHintUsed={handleHintUsed}
           />
         )}
 
-        {/* ─── Step 4: Remedial content (after 3 wrong) ─── */}
         {phase.kind === "remedial_content" && (
           <RemedialContent
             question={phase.question}
@@ -164,7 +197,6 @@ export function ModuleSession({ module, learner, onComplete, onExit }: ModuleSes
           />
         )}
 
-        {/* ─── Module Complete ─── */}
         {phase.kind === "complete" && (
           <ModuleComplete
             moduleTitle={module.title}

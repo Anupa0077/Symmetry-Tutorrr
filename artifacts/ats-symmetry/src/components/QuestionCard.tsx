@@ -9,6 +9,7 @@ interface QuestionCardProps {
   stepDescription: string | null;
   attemptBadge: string | null;
   onAnswer: (answer: string, isCorrect: boolean) => void;
+  onHintUsed?: () => void;
 }
 
 export function QuestionCard({
@@ -17,7 +18,8 @@ export function QuestionCard({
   stepLabel,
   stepDescription,
   attemptBadge,
-  onAnswer
+  onAnswer,
+  onHintUsed,
 }: QuestionCardProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -126,7 +128,10 @@ export function QuestionCard({
         {/* Hint — only on main question, before submitting */}
         {!isRetry && !submitted && (
           <button
-            onClick={() => setShowHint(!showHint)}
+            onClick={() => {
+              if (!showHint) onHintUsed?.();
+              setShowHint(!showHint);
+            }}
             className="flex items-center gap-2 text-sm text-amber-600 hover:text-amber-700 mb-4 font-medium transition-colors"
           >
             <Lightbulb size={16} />

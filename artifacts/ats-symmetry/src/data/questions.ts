@@ -544,24 +544,37 @@ const allQuestions: Question[] = [
 export const modules: Module[] = [
   {
     id: "module1",
-    title: "Line of Symmetry — Basics",
-    description: "Learn what a line of symmetry is and identify it in common shapes, letters, and figures.",
-    unit: "Unit 1 — Easy",
-    questions: allQuestions.filter(q => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(q.id))
+    title: "Line of Symmetry",
+    description: "Learn what a line of symmetry is and identify it in shapes, letters, and everyday figures.",
+    unit: "Unit 1 — §14.1",
+    // Q1–Q8: core line symmetry; Q16: symmetric definition; Q32: heart; Q34: asymmetric; Q36: always property
+    questions: allQuestions.filter(q => [1, 2, 3, 4, 5, 6, 7, 8, 16, 32, 34, 36].includes(q.id))
   },
   {
     id: "module2",
-    title: "Polygons, Letters & Digits",
-    description: "Apply the n-sides rule for regular polygons and identify symmetry in letters and digits.",
-    unit: "Unit 2 — Medium",
-    questions: allQuestions.filter(q => [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 31, 32, 33, 34].includes(q.id))
+    title: "Lines of Symmetry for Regular Polygons",
+    description: "Discover the rule linking a regular polygon's sides to its lines of symmetry, and apply it.",
+    unit: "Unit 2 — §14.2",
+    // Q9: regular polygon def; Q10: equilateral; Q11–Q12: pentagon/hexagon; Q21: octagon;
+    // Q25: 3-line shape; Q26: highly symmetric; Q27: decagon; Q31: heptagon; Q35: 12-sided
+    questions: allQuestions.filter(q => [9, 10, 11, 12, 21, 25, 26, 27, 31, 35].includes(q.id))
   },
   {
     id: "module3",
-    title: "Advanced Shapes & Rules",
-    description: "Tackle harder questions on octagons, kites, diagonals, decagons, and multi-property shapes.",
-    unit: "Unit 3 — Hard",
-    questions: allQuestions.filter(q => [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 35, 36].includes(q.id))
+    title: "Rotational Symmetry",
+    description: "Explore symmetry in special shapes, letters, and digits — including rhombus, kite, and digits.",
+    unit: "Unit 3 — §14.3",
+    // Q13: H (both), Q14: rect 2 lines, Q15: parallelogram, Q17: digit 0, Q18: rhombus,
+    // Q19: max sym, Q20: letter B, Q23: kite, Q24: letter N, Q33: diagonal sym
+    questions: allQuestions.filter(q => [13, 14, 15, 17, 18, 19, 20, 23, 24, 33].includes(q.id))
+  },
+  {
+    id: "module4",
+    title: "Line & Rotational Symmetry Combined",
+    description: "Integrate everything — evaluate statements, compare shapes, and master multi-property symmetry.",
+    unit: "Unit 4 — §14.4",
+    // Q22: square is rectangle, Q28: 4 lines = square, Q29: digit 0 both, Q30: false statement
+    questions: allQuestions.filter(q => [22, 28, 29, 30].includes(q.id))
   }
 ];
 

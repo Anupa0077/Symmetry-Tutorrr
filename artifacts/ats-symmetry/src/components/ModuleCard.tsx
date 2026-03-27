@@ -20,6 +20,7 @@ export function ModuleCard({ module, progress, isUnlocked, onClick }: ModuleCard
     module1: { from: "from-indigo-500", to: "to-violet-500", badge: "bg-indigo-100 text-indigo-700" },
     module2: { from: "from-sky-500", to: "to-cyan-600", badge: "bg-sky-100 text-sky-700" },
     module3: { from: "from-emerald-500", to: "to-teal-500", badge: "bg-emerald-100 text-emerald-700" },
+    module4: { from: "from-amber-500", to: "to-orange-500", badge: "bg-amber-100 text-amber-700" },
   };
   const colors = moduleColors[module.id] ?? moduleColors.module1;
 

@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Adaptive Tutoring System — Symmetry"
+version = "1.0.0"
+id = "artifacts/ats-symmetry"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18241
+
+[services.development]
+run = "pnpm --filter @workspace/ats-symmetry run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/ats-symmetry", "run", "build" ]
+publicDir = "artifacts/ats-symmetry/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18241"
+BASE_PATH = "/"

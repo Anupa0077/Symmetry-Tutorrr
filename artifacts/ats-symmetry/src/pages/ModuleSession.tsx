@@ -14,14 +14,22 @@ import {
   triggerDelayedCheck,
   evaluateFinalUnderstanding,
 } from "../data/pendingChecks";
+import type { SessionInitialState } from "../App";
 
 interface ModuleSessionProps {
   module: Module;
   learner: LearnerState;
   student: LoggedInStudent;
+  initialState: SessionInitialState;
   onComplete: (score: number, total: number) => void;
   onExit: () => void;
   onUpdateLearner: (updated: LearnerState) => void;
+  onProgressUpdate: (
+    questionIndex: number,
+    score: number,
+    pendingChecks: PendingCheck[],
+    completed: boolean
+  ) => void;
 }
 
 /**
@@ -87,14 +95,22 @@ async function recordAttempt(
 export function ModuleSession({
   module,
   student,
+  initialState,
   onComplete,
   onExit,
+  onProgressUpdate,
 }: ModuleSessionProps) {
   const questions = module.questions;
-  const [questionIndex, setQuestionIndex] = useState(0);
-  const [score, setScore] = useState(0);
+
+  // Restore session state from initialState (handles resume)
+  const [questionIndex, setQuestionIndex] = useState(
+    Math.min(initialState.questionIndex, questions.length - 1 < 0 ? 0 : Math.max(0, initialState.questionIndex))
+  );
+  const [score, setScore] = useState(initialState.score);
   const [phase, setPhase] = useState<Phase>({ kind: "main" });
-  const [pendingChecks, setPendingChecks] = useState<PendingCheck[]>([]);
+  const [pendingChecks, setPendingChecks] = useState<PendingCheck[]>(
+    initialState.pendingChecks
+  );
 
   // Per-question attempt tracking
   const hintsUsedRef = useRef(0);
@@ -133,10 +149,12 @@ export function ModuleSession({
           nextIndexAfterDelayedRef.current = nextIdx;
           resetTracking();
           setPhase({ kind: "retry2_delayed", check: first });
+          onProgressUpdate(nextIdx, currentScore, rest, false);
           return;
         }
         setPhase({ kind: "complete" });
         onComplete(currentScore, questions.length);
+        onProgressUpdate(questions.length, currentScore, [], true);
         return;
       }
 
@@ -148,6 +166,7 @@ export function ModuleSession({
         nextIndexAfterDelayedRef.current = nextIdx;
         resetTracking();
         setPhase({ kind: "retry2_delayed", check: triggered });
+        onProgressUpdate(nextIdx, currentScore, remaining, false);
         return;
       }
 
@@ -155,8 +174,9 @@ export function ModuleSession({
       resetTracking();
       setQuestionIndex(nextIdx);
       setPhase({ kind: "main" });
+      onProgressUpdate(nextIdx, currentScore, remaining, false);
     },
-    [questions.length, onComplete]
+    [questions.length, onComplete, onProgressUpdate]
   );
 
   // ─── Main question handlers ──────────────────────────────────────────────
@@ -201,24 +221,22 @@ export function ModuleSession({
 
   function handleRetry2ImmediateAnswer(_answer: string, isCorrect: boolean) {
     if (phase.kind !== "retry2_immediate") return;
-    wrongTrialsRef.current += 1; // counts as another wrong (the R2 wrong case)
+    wrongTrialsRef.current += 1;
     if (isCorrect) {
-      // Got it on the 3rd attempt — IMPROVING
       recordAttempt(
         student.id, currentQuestion.id, module.id,
-        hintsUsedRef.current, wrongTrialsRef.current - 1, // this one was correct
+        hintsUsedRef.current, wrongTrialsRef.current - 1,
         false, "IMPROVING", null
       );
       moveToNext(score, questionIndex, pendingChecks, false);
     } else {
-      // All 3 attempts wrong → NOT_MASTERED → show lesson
+      // All attempts wrong → NOT_MASTERED → show lesson
       explanationUsedRef.current = true;
       setPhase({ kind: "remedial_content" });
     }
   }
 
   function handleRemedialContinue() {
-    // Record NOT_MASTERED after the lesson is shown
     recordAttempt(
       student.id, currentQuestion.id, module.id,
       hintsUsedRef.current, wrongTrialsRef.current,
@@ -231,13 +249,11 @@ export function ModuleSession({
 
   function handleRetry2DelayedAnswer(_answer: string, isCorrect: boolean) {
     if (phase.kind !== "retry2_delayed") return;
-    const { status, remaining } = evaluateFinalUnderstanding(
-      // remaining is already tracked in pendingChecks (the check was removed before phase set)
-      [], // we pass empty because remaining was already set when we set the phase
+    const { status } = evaluateFinalUnderstanding(
+      [],
       phase.check.id,
       isCorrect
     );
-    // Record the delayed check result for the original question
     recordAttempt(
       student.id, phase.check.question.id, module.id,
       0, 0, false, status, null
@@ -246,8 +262,6 @@ export function ModuleSession({
     const nextIdx = nextIndexAfterDelayedRef.current!;
     nextIndexAfterDelayedRef.current = null;
 
-    // pendingChecks was already updated (remaining set) when we entered this phase
-    // Check if more pending checks need flushing at end of module
     const isEndOfMain = nextIdx >= questions.length;
     moveToNext(score, nextIdx, pendingChecks, isEndOfMain);
   }
@@ -261,6 +275,7 @@ export function ModuleSession({
     setQuestionIndex(0);
     setScore(0);
     setPhase({ kind: "main" });
+    onProgressUpdate(0, 0, [], false);
   }
 
   function handleHintUsed() {

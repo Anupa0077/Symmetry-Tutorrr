@@ -21,6 +21,7 @@ export interface ModuleProgress {
   completed: boolean;
   score: number;
   totalQuestions: number;
+  questionIndex: number;
   conceptStates: Record<string, ConceptState>;
 }
 
@@ -50,6 +51,7 @@ export function getOrInitModuleProgress(
       completed: false,
       score: 0,
       totalQuestions,
+      questionIndex: 0,
       conceptStates: {}
     };
   }

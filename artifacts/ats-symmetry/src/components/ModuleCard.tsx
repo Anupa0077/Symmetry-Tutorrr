@@ -12,8 +12,13 @@ interface ModuleCardProps {
 export function ModuleCard({ module, progress, isUnlocked, onClick }: ModuleCardProps) {
   const isCompleted = progress?.completed ?? false;
   const isStarted = progress?.started ?? false;
+  const questionIndex = progress?.questionIndex ?? 0;
+  const totalQuestions = progress?.totalQuestions ?? module.questions.length;
   const mastery = progress
-    ? Math.round((progress.score / progress.totalQuestions) * 100)
+    ? Math.round((progress.score / (progress.totalQuestions || module.questions.length)) * 100)
+    : 0;
+  const resumeProgress = totalQuestions > 0
+    ? Math.round((questionIndex / totalQuestions) * 100)
     : 0;
 
   const moduleColors: Record<string, { from: string; to: string; badge: string }> = {
@@ -58,9 +63,11 @@ export function ModuleCard({ module, progress, isUnlocked, onClick }: ModuleCard
 
         <div className="flex items-center justify-between text-sm">
           <span className="text-slate-500">{module.questions.length} questions</span>
-          {isStarted || isCompleted ? (
-            <span className={`font-semibold ${isCompleted ? "text-green-600" : "text-indigo-600"}`}>
-              {isCompleted ? `${mastery}% mastery` : "In progress"}
+          {isCompleted ? (
+            <span className="font-semibold text-green-600">{mastery}% mastery</span>
+          ) : isStarted ? (
+            <span className="font-semibold text-indigo-600">
+              Resume — Q{questionIndex + 1} of {totalQuestions}
             </span>
           ) : isUnlocked ? (
             <span className="text-slate-400">Not started</span>
@@ -73,7 +80,7 @@ export function ModuleCard({ module, progress, isUnlocked, onClick }: ModuleCard
           <div className="mt-3 w-full h-2 bg-slate-100 rounded-full overflow-hidden">
             <div
               className={`h-full rounded-full bg-gradient-to-r ${colors.from} ${colors.to} transition-all duration-500`}
-              style={{ width: `${mastery}%` }}
+              style={{ width: `${isCompleted ? mastery : resumeProgress}%` }}
             />
           </div>
         )}

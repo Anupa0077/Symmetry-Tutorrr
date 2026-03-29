@@ -19,6 +19,8 @@ export const studentAttemptsTable = pgTable("student_attempts", {
   hintsUsed: integer("hints_used").notNull().default(0),
   wrongTrials: integer("wrong_trials").notNull().default(0),
   explanationUsed: boolean("explanation_used").notNull().default(false),
+  masteryStatus: text("mastery_status"),
+  misconceptionTag: text("misconception_tag"),
   completedAt: timestamp("completed_at").defaultNow().notNull(),
 });
 

@@ -1,17 +1,28 @@
 import { Router, type IRouter } from "express";
-import { db, studentAttemptsTable, studentsTable } from "@workspace/db";
+import { db, studentAttemptsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 
 const router: IRouter = Router();
 
 router.post("/attempts", async (req, res) => {
-  const { studentId, questionId, moduleId, hintsUsed, wrongTrials, explanationUsed } = req.body as {
+  const {
+    studentId,
+    questionId,
+    moduleId,
+    hintsUsed,
+    wrongTrials,
+    explanationUsed,
+    masteryStatus,
+    misconceptionTag,
+  } = req.body as {
     studentId?: number;
     questionId?: number;
     moduleId?: string;
     hintsUsed?: number;
     wrongTrials?: number;
     explanationUsed?: boolean;
+    masteryStatus?: string;
+    misconceptionTag?: string;
   };
 
   if (!studentId || questionId == null || !moduleId) {
@@ -39,6 +50,8 @@ router.post("/attempts", async (req, res) => {
           hintsUsed: hintsUsed ?? 0,
           wrongTrials: wrongTrials ?? 0,
           explanationUsed: explanationUsed ?? false,
+          masteryStatus: masteryStatus ?? null,
+          misconceptionTag: misconceptionTag ?? null,
           completedAt: new Date(),
         })
         .where(eq(studentAttemptsTable.id, existing[0].id))
@@ -54,6 +67,8 @@ router.post("/attempts", async (req, res) => {
           hintsUsed: hintsUsed ?? 0,
           wrongTrials: wrongTrials ?? 0,
           explanationUsed: explanationUsed ?? false,
+          masteryStatus: masteryStatus ?? null,
+          misconceptionTag: misconceptionTag ?? null,
         })
         .returning();
       res.status(201).json({ attempt });

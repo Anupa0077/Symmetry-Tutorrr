@@ -1,23 +1,48 @@
 import { useState } from "react";
 import { Question, RemediationQuestion } from "../data/questions";
-import { CheckCircle, XCircle, Lightbulb, RefreshCw } from "lucide-react";
+import { CheckCircle, XCircle, Lightbulb, RefreshCw, Clock } from "lucide-react";
+
+export type QuestionMode = "main" | "retry1" | "retry2_immediate" | "retry2_delayed";
 
 interface QuestionCardProps {
   question: Question;
   retryQuestion?: RemediationQuestion;
+  mode: QuestionMode;
   stepLabel: string;
   stepDescription: string | null;
-  attemptBadge: string | null;
   onAnswer: (answer: string, isCorrect: boolean) => void;
   onHintUsed?: () => void;
 }
 
+const modeStyles: Record<QuestionMode, { header: string; icon: React.ReactNode; badge: string }> = {
+  main: {
+    header: "bg-gradient-to-r from-indigo-600 to-violet-600",
+    icon: null,
+    badge: "",
+  },
+  retry1: {
+    header: "bg-gradient-to-r from-amber-500 to-orange-500",
+    icon: <RefreshCw size={15} className="text-white opacity-80" />,
+    badge: "bg-amber-100 text-amber-800",
+  },
+  retry2_immediate: {
+    header: "bg-gradient-to-r from-orange-600 to-red-500",
+    icon: <RefreshCw size={15} className="text-white opacity-80" />,
+    badge: "bg-orange-100 text-orange-800",
+  },
+  retry2_delayed: {
+    header: "bg-gradient-to-r from-violet-600 to-purple-700",
+    icon: <Clock size={15} className="text-white opacity-80" />,
+    badge: "bg-violet-100 text-violet-800",
+  },
+};
+
 export function QuestionCard({
   question,
   retryQuestion,
+  mode,
   stepLabel,
   stepDescription,
-  attemptBadge,
   onAnswer,
   onHintUsed,
 }: QuestionCardProps) {
@@ -25,12 +50,19 @@ export function QuestionCard({
   const [submitted, setSubmitted] = useState(false);
   const [showHint, setShowHint] = useState(false);
 
-  // If this is a retry, show the remedial question; otherwise show the main question
   const displayQ = retryQuestion
     ? { question: retryQuestion.question, options: retryQuestion.options, correctAnswer: retryQuestion.correctAnswer }
     : { question: question.question, options: question.options, correctAnswer: question.correctAnswer };
 
-  const isRetry = !!retryQuestion;
+  const isMain = mode === "main";
+  const styles = modeStyles[mode];
+
+  function getDifficultyBadge() {
+    const d = question.difficulty;
+    if (d === "easy") return "bg-emerald-100 text-emerald-800 border-emerald-200";
+    if (d === "medium") return "bg-amber-100 text-amber-800 border-amber-200";
+    return "bg-red-100 text-red-800 border-red-200";
+  }
 
   function handleSelect(option: string) {
     if (submitted) return;
@@ -50,28 +82,25 @@ export function QuestionCard({
   const isCorrect = submitted && selected === displayQ.correctAnswer;
   const isWrong = submitted && selected !== displayQ.correctAnswer;
 
-  function getDifficultyBadge() {
-    const d = question.difficulty;
-    if (d === "easy") return "bg-emerald-100 text-emerald-800 border-emerald-200";
-    if (d === "medium") return "bg-amber-100 text-amber-800 border-amber-200";
-    return "bg-red-100 text-red-800 border-red-200";
-  }
-
   return (
     <div className="bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
       {/* Header */}
-      <div className={`px-6 py-4 ${isRetry ? "bg-gradient-to-r from-amber-500 to-orange-500" : "bg-gradient-to-r from-indigo-600 to-violet-600"}`}>
+      <div className={`px-6 py-4 ${styles.header}`}>
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
-            {isRetry && <RefreshCw size={15} className="text-white opacity-80" />}
+            {styles.icon}
             <span className="text-white font-semibold text-sm">{stepLabel}</span>
-            {attemptBadge && (
-              <span className="text-xs bg-white/20 text-white px-2 py-0.5 rounded-full font-medium">
-                {attemptBadge}
-              </span>
+            {mode === "retry1" && (
+              <span className="text-xs bg-white/20 text-white px-2 py-0.5 rounded-full font-medium">Retry 1</span>
+            )}
+            {mode === "retry2_immediate" && (
+              <span className="text-xs bg-white/20 text-white px-2 py-0.5 rounded-full font-medium">Retry 2</span>
+            )}
+            {mode === "retry2_delayed" && (
+              <span className="text-xs bg-white/20 text-white px-2 py-0.5 rounded-full font-medium">Delayed Check</span>
             )}
           </div>
-          {!isRetry && (
+          {isMain && (
             <span className={`text-xs font-semibold px-3 py-1 rounded-full border ${getDifficultyBadge()}`}>
               {question.difficulty.charAt(0).toUpperCase() + question.difficulty.slice(1)}
             </span>
@@ -105,7 +134,6 @@ export function QuestionCard({
                 cls += "border-slate-200 bg-slate-50 opacity-50";
               }
             }
-
             return (
               <button key={option} className={cls} onClick={() => handleSelect(option)} disabled={submitted}>
                 <div className="flex items-center gap-3">
@@ -126,7 +154,7 @@ export function QuestionCard({
         </div>
 
         {/* Hint — only on main question, before submitting */}
-        {!isRetry && !submitted && (
+        {isMain && !submitted && (
           <button
             onClick={() => {
               if (!showHint) onHintUsed?.();
@@ -138,7 +166,7 @@ export function QuestionCard({
             {showHint ? "Hide hint" : "Show hint"}
           </button>
         )}
-        {!isRetry && showHint && !submitted && (
+        {isMain && showHint && !submitted && (
           <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 mb-4">
             <Lightbulb size={18} className="text-amber-500 mt-0.5 flex-shrink-0" />
             <p className="text-sm text-amber-800">{question.hint}</p>

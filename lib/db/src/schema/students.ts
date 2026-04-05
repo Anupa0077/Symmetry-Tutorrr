@@ -1,5 +1,5 @@
 import {
-  pgTable, serial, text, integer, boolean, timestamp, jsonb, unique
+  pgTable, serial, text, integer, boolean, timestamp, jsonb, unique, real
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -23,6 +23,8 @@ export const studentAttemptsTable = pgTable("student_attempts", {
   explanationUsed: boolean("explanation_used").notNull().default(false),
   masteryStatus: text("mastery_status"),
   misconceptionTag: text("misconception_tag"),
+  /** BKT knowledge probability at the time of this attempt (0.0 – 1.0) */
+  pKnow: real("p_know"),
   completedAt: timestamp("completed_at").defaultNow().notNull(),
 });
 
@@ -44,6 +46,25 @@ export const studentProgressTable = pgTable("student_progress", {
   unique("student_module_unique").on(t.studentId, t.moduleId),
 ]);
 
+/**
+ * BKT (Bayesian Knowledge Tracing) state per student per concept.
+ * pKnow is the posterior probability that the student has mastered the concept.
+ */
+export const studentConceptKnowledgeTable = pgTable("student_concept_knowledge", {
+  id: serial("id").primaryKey(),
+  studentId: integer("student_id")
+    .notNull()
+    .references(() => studentsTable.id),
+  conceptTag: text("concept_tag").notNull(),
+  /** BKT posterior probability of knowledge (0.0 – 1.0) */
+  pKnow: real("p_know").notNull().default(0.3),
+  /** Total answer events used to build this estimate */
+  attempts: integer("attempts").notNull().default(0),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  unique("student_concept_unique").on(t.studentId, t.conceptTag),
+]);
+
 export const insertAttemptSchema = createInsertSchema(studentAttemptsTable).omit({
   id: true,
   completedAt: true,
@@ -52,3 +73,4 @@ export const insertAttemptSchema = createInsertSchema(studentAttemptsTable).omit
 export type Student = typeof studentsTable.$inferSelect;
 export type InsertAttempt = z.infer<typeof insertAttemptSchema>;
 export type StudentProgress = typeof studentProgressTable.$inferSelect;
+export type StudentConceptKnowledge = typeof studentConceptKnowledgeTable.$inferSelect;

@@ -91,6 +91,20 @@ Generated Zod schemas from the OpenAPI spec (e.g. `HealthCheckResponse`). Used b
 
 Generated React Query hooks and fetch client from the OpenAPI spec (e.g. `useHealthCheck`, `healthCheck`).
 
+### `artifacts/ats-symmetry` — ATS (Adaptive Tutoring System)
+
+React + Vite SPA for Grade 7 Symmetry (NCERT Ch. 14). Features:
+- 4 modules (§14.1–14.4), 36 questions, student login/register
+- Adaptive 3-attempt flow: Main → Retry 1 → Retry 2 (immediate) → Delayed check
+- DB-backed progress persistence (`student_progress` table); resume anywhere
+- **Bayesian Knowledge Tracing (BKT)** per concept per student:
+  - `student_concept_knowledge` table stores P(L) for each (student, concept) pair
+  - `artifacts/api-server/src/bkt.ts` — BKT math: `updateBKT()`, `pKnowToMasteryStatus()`, concept-specific param overrides
+  - `POST /api/attempts` runs BKT on every attempt, upserts P(L), returns `{ bkt: { pKnowBefore, pKnowAfter, masteryStatus, label } }`
+  - `GET /api/students/:id/concept-knowledge` — fetch all P(L) values for a student (loaded on login)
+  - QuestionCard shows a prior-knowledge confidence badge (Brain icon + %) on each main question
+  - BKT flash notification (before → after %, trend icon, delta) appears above the question card after each answer
+
 ### `scripts` (`@workspace/scripts`)
 
 Utility scripts package. Each script is a `.ts` file in `src/` with a corresponding npm script in `package.json`. Run scripts via `pnpm --filter @workspace/scripts run <script>`. Scripts can import any workspace package (e.g., `@workspace/db`) by adding it as a dependency in `scripts/package.json`.

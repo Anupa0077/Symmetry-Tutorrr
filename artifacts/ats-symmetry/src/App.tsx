@@ -63,31 +63,49 @@ function buildLearnerFromRecords(
   return learner;
 }
 
+/** Fetch BKT concept knowledge for a student → { conceptTag: pKnow 0-100 } */
+async function fetchConceptKnowledge(studentId: number): Promise<Record<string, number>> {
+  try {
+    const res = await fetch(`/api/students/${studentId}/concept-knowledge`);
+    if (!res.ok) return {};
+    const data = await res.json() as {
+      conceptKnowledge: Array<{ conceptTag: string; pKnow: number }>;
+    };
+    const map: Record<string, number> = {};
+    for (const row of data.conceptKnowledge) {
+      map[row.conceptTag] = Math.round(row.pKnow * 100);
+    }
+    return map;
+  } catch {
+    return {};
+  }
+}
+
 export default function App() {
   const storedStudent = getStoredStudent();
   const [student, setStudent] = useState<LoggedInStudent | null>(storedStudent);
   const [learner, setLearner] = useState<LearnerState>(createInitialLearnerState("Student"));
-  /** Raw DB progress records — used to restore pending checks when resuming */
   const [progressRecords, setProgressRecords] = useState<ModuleProgressRecord[]>([]);
+  const [conceptKnowledge, setConceptKnowledge] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState<boolean>(!!storedStudent);
   const [view, setView] = useState<AppView>({ kind: "home" });
 
-  // Fetch progress from DB whenever a student is set
   useEffect(() => {
     if (!student) {
       setLoading(false);
       return;
     }
     setLoading(true);
-    fetchProgress(student.id)
-      .then(records => {
+    Promise.all([
+      fetchProgress(student.id),
+      fetchConceptKnowledge(student.id),
+    ])
+      .then(([records, ck]) => {
         setProgressRecords(records);
-        const built = buildLearnerFromRecords(student.username, records);
-        setLearner(built);
+        setConceptKnowledge(ck);
+        setLearner(buildLearnerFromRecords(student.username, records));
       })
-      .catch(() => {
-        setLearner(createInitialLearnerState(student.username));
-      })
+      .catch(() => setLearner(createInitialLearnerState(student.username)))
       .finally(() => setLoading(false));
   }, [student?.id]);
 
@@ -102,6 +120,7 @@ export default function App() {
     setStudent(null);
     setLearner(createInitialLearnerState("Student"));
     setProgressRecords([]);
+    setConceptKnowledge({});
     setView({ kind: "home" });
   }
 
@@ -110,7 +129,6 @@ export default function App() {
     const mod = modules.find(m => m.id === moduleId);
     if (!mod) return;
 
-    // Look up stored DB progress (for resume)
     const rec = progressRecords.find(r => r.moduleId === moduleId);
     const questionIndex = rec && !rec.completed ? rec.questionIndex : 0;
     const score = rec && !rec.completed ? rec.score : 0;
@@ -118,9 +136,6 @@ export default function App() {
       ? deserializePendingChecks(rec.pendingChecks, student.id)
       : [];
 
-    const initialState: SessionInitialState = { questionIndex, score, pendingChecks };
-
-    // Update learner state to mark module as started
     setLearner(prev => {
       const updated = { ...prev };
       const progress = getOrInitModuleProgress(updated, moduleId, mod.questions.length);
@@ -129,7 +144,7 @@ export default function App() {
       return updated;
     });
 
-    setView({ kind: "module", moduleId, initialState });
+    setView({ kind: "module", moduleId, initialState: { questionIndex, score, pendingChecks } });
   }
 
   function handleProgressUpdate(
@@ -143,7 +158,6 @@ export default function App() {
     const mod = modules.find(m => m.id === moduleId);
     const totalQuestions = mod?.questions.length ?? 0;
 
-    // Update learner state
     setLearner(prev => {
       const updated = { ...prev };
       const p = getOrInitModuleProgress(updated, moduleId, totalQuestions);
@@ -155,41 +169,22 @@ export default function App() {
       return updated;
     });
 
-    // Keep local progress records in sync (so pendingChecks are available on next resume)
     const serialized = serializePendingChecks(pendingChecks);
     setProgressRecords(prev => {
-      const existing = prev.find(r => r.moduleId === moduleId);
-      const updated: ModuleProgressRecord = {
-        moduleId,
-        questionIndex,
-        score,
-        completed,
-        totalQuestions,
-        pendingChecks: serialized,
-      };
-      if (existing) {
-        return prev.map(r => r.moduleId === moduleId ? updated : r);
-      }
-      return [...prev, updated];
+      const payload: ModuleProgressRecord = { moduleId, questionIndex, score, completed, totalQuestions, pendingChecks: serialized };
+      const exists = prev.find(r => r.moduleId === moduleId);
+      return exists ? prev.map(r => r.moduleId === moduleId ? payload : r) : [...prev, payload];
     });
 
-    // Persist to DB (fire-and-forget)
     saveProgress(student.id, {
-      moduleId,
-      questionIndex,
-      score,
-      completed,
-      totalQuestions,
-      pendingChecks: serialized,
+      moduleId, questionIndex, score, completed, totalQuestions, pendingChecks: serialized,
     });
   }
 
   function handleModuleComplete(moduleId: string, score: number, total: number) {
-    // handleProgressUpdate handles everything including completed=true
     handleProgressUpdate(moduleId, total, score, [], true);
   }
 
-  // Loading screen while fetching DB progress
   if (loading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-violet-50 flex items-center justify-center">
@@ -225,6 +220,7 @@ export default function App() {
       learner={learner}
       student={student}
       initialState={view.initialState}
+      initialConceptKnowledge={conceptKnowledge}
       onProgressUpdate={(qi, score, pending, completed) =>
         handleProgressUpdate(view.moduleId, qi, score, pending, completed)
       }

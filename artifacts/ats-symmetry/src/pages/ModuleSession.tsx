@@ -1,11 +1,11 @@
-import { useState, useCallback, useRef } from "react";
-import { Module, Question } from "../data/questions";
+import { useState, useCallback, useRef, useEffect } from "react";
+import { Module } from "../data/questions";
 import { LearnerState } from "../data/learnerModel";
 import { QuestionCard } from "../components/QuestionCard";
 import { RemedialContent } from "../components/RemedialContent";
 import { ModuleComplete } from "../components/ModuleComplete";
 import { ProgressBar } from "../components/ProgressBar";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Brain, TrendingUp, TrendingDown, Minus } from "lucide-react";
 import type { LoggedInStudent } from "./Login";
 import {
   PendingCheck,
@@ -21,6 +21,8 @@ interface ModuleSessionProps {
   learner: LearnerState;
   student: LoggedInStudent;
   initialState: SessionInitialState;
+  /** BKT concept knowledge: conceptTag → pKnow (0–100) */
+  initialConceptKnowledge: Record<string, number>;
   onComplete: (score: number, total: number) => void;
   onExit: () => void;
   onUpdateLearner: (updated: LearnerState) => void;
@@ -32,28 +34,6 @@ interface ModuleSessionProps {
   ) => void;
 }
 
-/**
- * New adaptive flow (per the spec):
- *
- *  [Main Question]
- *    → Correct: MASTERED — advance
- *    → Wrong:   show Retry 1 (R1)
- *
- *  [R1]
- *    → Correct: add concept to pending_remedial_checks — advance
- *               (delayed R2 check will fire after 2–3 questions)
- *    → Wrong:   immediately show Retry 2 (R2)
- *
- *  [R2 Immediate — after R1 wrong]
- *    → Correct: IMPROVING — advance
- *    → Wrong:   NOT_MASTERED — show lesson — advance
- *
- *  [R2 Delayed — triggered after 2–3 main questions]
- *    → Correct: PARTIAL_UNDERSTANDING
- *    → Wrong:   PARTIAL_UNDERSTANDING_LOW_CONFIDENCE
- *    Both: remove from pending — advance
- */
-
 type Phase =
   | { kind: "main" }
   | { kind: "retry1" }
@@ -62,33 +42,55 @@ type Phase =
   | { kind: "remedial_content" }
   | { kind: "complete" };
 
+interface BKTFlash {
+  conceptTag: string;
+  before: number;
+  after: number;
+}
+
+interface BKTResult {
+  pKnowBefore: number;
+  pKnowAfter: number;
+  masteryStatus: MasteryStatus | null;
+}
+
+/** Call the API to record an attempt and run BKT update. Returns BKT result. */
 async function recordAttempt(
   studentId: number,
   questionId: number,
   moduleId: string,
+  conceptTag: string,
+  isCorrect: boolean,
   hintsUsed: number,
   wrongTrials: number,
   explanationUsed: boolean,
-  masteryStatus: MasteryStatus | null,
   misconceptionTag: string | null
-) {
+): Promise<BKTResult> {
   try {
-    await fetch("/api/attempts", {
+    const res = await fetch("/api/attempts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         studentId,
         questionId,
         moduleId,
+        conceptTag,
+        isCorrect,
         hintsUsed,
         wrongTrials,
         explanationUsed,
-        masteryStatus,
         misconceptionTag,
       }),
     });
+    if (!res.ok) throw new Error();
+    const data = await res.json() as { bkt?: { pKnowBefore: number; pKnowAfter: number; masteryStatus: string } };
+    return {
+      pKnowBefore: data.bkt?.pKnowBefore ?? 30,
+      pKnowAfter:  data.bkt?.pKnowAfter  ?? 30,
+      masteryStatus: (data.bkt?.masteryStatus as MasteryStatus) ?? null,
+    };
   } catch {
-    // Fire-and-forget
+    return { pKnowBefore: 30, pKnowAfter: 30, masteryStatus: null };
   }
 }
 
@@ -96,28 +98,40 @@ export function ModuleSession({
   module,
   student,
   initialState,
+  initialConceptKnowledge,
   onComplete,
   onExit,
   onProgressUpdate,
 }: ModuleSessionProps) {
   const questions = module.questions;
 
-  // Restore session state from initialState (handles resume)
   const [questionIndex, setQuestionIndex] = useState(
-    Math.min(initialState.questionIndex, questions.length - 1 < 0 ? 0 : Math.max(0, initialState.questionIndex))
+    Math.max(0, Math.min(initialState.questionIndex, questions.length - 1))
   );
   const [score, setScore] = useState(initialState.score);
   const [phase, setPhase] = useState<Phase>({ kind: "main" });
-  const [pendingChecks, setPendingChecks] = useState<PendingCheck[]>(
-    initialState.pendingChecks
+  const [pendingChecks, setPendingChecks] = useState<PendingCheck[]>(initialState.pendingChecks);
+
+  /** BKT per-concept knowledge map: conceptTag → pKnow (0–100) */
+  const [conceptKnowledge, setConceptKnowledge] = useState<Record<string, number>>(
+    initialConceptKnowledge
   );
+  /** Brief flash notification shown after an answer is processed */
+  const [bktFlash, setBktFlash] = useState<BKTFlash | null>(null);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function showBktFlash(conceptTag: string, before: number, after: number) {
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    setBktFlash({ conceptTag, before, after });
+    flashTimerRef.current = setTimeout(() => setBktFlash(null), 2800);
+  }
+
+  useEffect(() => () => { if (flashTimerRef.current) clearTimeout(flashTimerRef.current); }, []);
 
   // Per-question attempt tracking
-  const hintsUsedRef = useRef(0);
+  const hintsUsedRef   = useRef(0);
   const wrongTrialsRef = useRef(0);
   const explanationUsedRef = useRef(false);
-
-  // After a delayed check, this holds the index of the next main question
   const nextIndexAfterDelayedRef = useRef<number | null>(null);
 
   function resetTracking() {
@@ -128,20 +142,15 @@ export function ModuleSession({
 
   const currentQuestion = questions[questionIndex];
 
-  /**
-   * Move to the next activity (next main question or a triggered delayed check).
-   * Called after any question/check is fully resolved.
-   */
+  function applyBKTResult(conceptTag: string, bkt: BKTResult) {
+    setConceptKnowledge(prev => ({ ...prev, [conceptTag]: bkt.pKnowAfter }));
+    showBktFlash(conceptTag, bkt.pKnowBefore, bkt.pKnowAfter);
+  }
+
   const moveToNext = useCallback(
-    (
-      currentScore: number,
-      fromIndex: number,
-      updatedPending: PendingCheck[],
-      isEndOfMainQuestions: boolean
-    ) => {
+    (currentScore: number, fromIndex: number, updatedPending: PendingCheck[], isEndOfMainQuestions: boolean) => {
       const nextIdx = isEndOfMainQuestions ? fromIndex : fromIndex + 1;
 
-      // At end of module: flush all remaining pending checks before completing
       if (nextIdx >= questions.length) {
         if (updatedPending.length > 0) {
           const [first, ...rest] = updatedPending;
@@ -158,9 +167,7 @@ export function ModuleSession({
         return;
       }
 
-      // Mid-module: decrement triggerAfter on all pending; trigger if any ready
       const { triggered, remaining } = triggerDelayedCheck(updatedPending);
-
       if (triggered) {
         setPendingChecks(remaining);
         nextIndexAfterDelayedRef.current = nextIdx;
@@ -179,18 +186,19 @@ export function ModuleSession({
     [questions.length, onComplete, onProgressUpdate]
   );
 
-  // ─── Main question handlers ──────────────────────────────────────────────
+  // ─── Main question ──────────────────────────────────────────────────────
 
-  function handleMainAnswer(_answer: string, isCorrect: boolean) {
+  async function handleMainAnswer(_answer: string, isCorrect: boolean) {
     if (phase.kind !== "main") return;
     if (isCorrect) {
       const newScore = score + 1;
       setScore(newScore);
-      recordAttempt(
+      const bkt = await recordAttempt(
         student.id, currentQuestion.id, module.id,
-        hintsUsedRef.current, wrongTrialsRef.current,
-        false, "MASTERED", null
+        currentQuestion.conceptTag, true,
+        hintsUsedRef.current, wrongTrialsRef.current, false, null
       );
+      applyBKTResult(currentQuestion.conceptTag, bkt);
       moveToNext(newScore, questionIndex, pendingChecks, false);
     } else {
       wrongTrialsRef.current += 1;
@@ -198,18 +206,18 @@ export function ModuleSession({
     }
   }
 
-  // ─── Retry 1 (R1) handlers ───────────────────────────────────────────────
+  // ─── Retry 1 ────────────────────────────────────────────────────────────
 
-  function handleRetry1Answer(_answer: string, isCorrect: boolean) {
+  async function handleRetry1Answer(_answer: string, isCorrect: boolean) {
     if (phase.kind !== "retry1") return;
     if (isCorrect) {
-      // Correct on R1 → add to pending for delayed R2 check
       const updated = addPendingCheck(pendingChecks, student.id, currentQuestion);
-      recordAttempt(
+      const bkt = await recordAttempt(
         student.id, currentQuestion.id, module.id,
-        hintsUsedRef.current, wrongTrialsRef.current,
-        false, null, null  // status stays null until delayed check resolves
+        currentQuestion.conceptTag, false, // overall still wrong on main
+        hintsUsedRef.current, wrongTrialsRef.current, false, null
       );
+      applyBKTResult(currentQuestion.conceptTag, bkt);
       moveToNext(score, questionIndex, updated, false);
     } else {
       wrongTrialsRef.current += 1;
@@ -217,51 +225,51 @@ export function ModuleSession({
     }
   }
 
-  // ─── Retry 2 Immediate (R2 after R1 wrong) ──────────────────────────────
+  // ─── Retry 2 Immediate ──────────────────────────────────────────────────
 
-  function handleRetry2ImmediateAnswer(_answer: string, isCorrect: boolean) {
+  async function handleRetry2ImmediateAnswer(_answer: string, isCorrect: boolean) {
     if (phase.kind !== "retry2_immediate") return;
     wrongTrialsRef.current += 1;
     if (isCorrect) {
-      recordAttempt(
+      const bkt = await recordAttempt(
         student.id, currentQuestion.id, module.id,
-        hintsUsedRef.current, wrongTrialsRef.current - 1,
-        false, "IMPROVING", null
+        currentQuestion.conceptTag, false,
+        hintsUsedRef.current, wrongTrialsRef.current - 1, false, null
       );
+      applyBKTResult(currentQuestion.conceptTag, bkt);
       moveToNext(score, questionIndex, pendingChecks, false);
     } else {
-      // All attempts wrong → NOT_MASTERED → show lesson
       explanationUsedRef.current = true;
       setPhase({ kind: "remedial_content" });
     }
   }
 
-  function handleRemedialContinue() {
-    recordAttempt(
+  async function handleRemedialContinue() {
+    const bkt = await recordAttempt(
       student.id, currentQuestion.id, module.id,
+      currentQuestion.conceptTag, false,
       hintsUsedRef.current, wrongTrialsRef.current,
-      true, "NOT_MASTERED", currentQuestion.misconceptionTag
+      true, currentQuestion.misconceptionTag
     );
+    applyBKTResult(currentQuestion.conceptTag, bkt);
     moveToNext(score, questionIndex, pendingChecks, false);
   }
 
-  // ─── Retry 2 Delayed (triggered 2–3 questions later) ────────────────────
+  // ─── Retry 2 Delayed ────────────────────────────────────────────────────
 
-  function handleRetry2DelayedAnswer(_answer: string, isCorrect: boolean) {
+  async function handleRetry2DelayedAnswer(_answer: string, isCorrect: boolean) {
     if (phase.kind !== "retry2_delayed") return;
-    const { status } = evaluateFinalUnderstanding(
-      [],
-      phase.check.id,
-      isCorrect
-    );
-    recordAttempt(
+    const { status } = evaluateFinalUnderstanding([], phase.check.id, isCorrect);
+
+    const bkt = await recordAttempt(
       student.id, phase.check.question.id, module.id,
-      0, 0, false, status, null
+      phase.check.conceptTag, isCorrect,
+      0, 0, false, null
     );
+    applyBKTResult(phase.check.conceptTag, bkt);
 
     const nextIdx = nextIndexAfterDelayedRef.current!;
     nextIndexAfterDelayedRef.current = null;
-
     const isEndOfMain = nextIdx >= questions.length;
     moveToNext(score, nextIdx, pendingChecks, isEndOfMain);
   }
@@ -288,6 +296,10 @@ export function ModuleSession({
     : phase.kind === "retry2_delayed"
     ? (nextIndexAfterDelayedRef.current ?? questionIndex)
     : questionIndex;
+
+  const currentConceptPKnow = currentQuestion
+    ? conceptKnowledge[currentQuestion.conceptTag]
+    : undefined;
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -327,6 +339,42 @@ export function ModuleSession({
 
       <main className="max-w-xl mx-auto px-4 py-6">
 
+        {/* ── BKT flash notification ─────────────────────────────────────── */}
+        {bktFlash && (
+          <div className="mb-4 rounded-xl border border-slate-200 bg-white shadow-sm px-4 py-3 flex items-center gap-3 animate-pulse-once">
+            <Brain size={16} className="text-indigo-500 flex-shrink-0" />
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-semibold text-slate-600 truncate">
+                {bktFlash.conceptTag.replace(/_/g, " ")} knowledge updated
+              </p>
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <span className="text-xs text-slate-400">{bktFlash.before}%</span>
+                {bktFlash.after > bktFlash.before ? (
+                  <TrendingUp size={12} className="text-green-500" />
+                ) : bktFlash.after < bktFlash.before ? (
+                  <TrendingDown size={12} className="text-red-400" />
+                ) : (
+                  <Minus size={12} className="text-slate-400" />
+                )}
+                <span className={`text-xs font-bold ${
+                  bktFlash.after > bktFlash.before ? "text-green-600" : bktFlash.after < bktFlash.before ? "text-red-500" : "text-slate-500"
+                }`}>
+                  {bktFlash.after}%
+                </span>
+                <span className={`text-xs px-1.5 py-0.5 rounded font-semibold ${
+                  bktFlash.after > bktFlash.before
+                    ? "text-green-700 bg-green-50"
+                    : bktFlash.after < bktFlash.before
+                    ? "text-red-600 bg-red-50"
+                    : "text-slate-500 bg-slate-100"
+                }`}>
+                  {bktFlash.after > bktFlash.before ? "+" : ""}{bktFlash.after - bktFlash.before}%
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ── Main question ─────────────────────────────────────────────── */}
         {phase.kind === "main" && currentQuestion && (
           <QuestionCard
@@ -335,6 +383,7 @@ export function ModuleSession({
             mode="main"
             stepLabel="Question"
             stepDescription={null}
+            priorPKnow={currentConceptPKnow}
             onAnswer={handleMainAnswer}
             onHintUsed={handleHintUsed}
           />
@@ -377,12 +426,13 @@ export function ModuleSession({
             mode="retry2_delayed"
             stepLabel="Concept Check"
             stepDescription={`Checking your understanding of: ${phase.check.conceptTag.replace(/_/g, " ")}`}
+            priorPKnow={conceptKnowledge[phase.check.conceptTag]}
             onAnswer={handleRetry2DelayedAnswer}
             onHintUsed={handleHintUsed}
           />
         )}
 
-        {/* ── Remedial lesson (NOT_MASTERED) ────────────────────────────── */}
+        {/* ── Remedial lesson ───────────────────────────────────────────── */}
         {phase.kind === "remedial_content" && currentQuestion && (
           <RemedialContent
             question={currentQuestion}

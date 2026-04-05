@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Question, RemediationQuestion } from "../data/questions";
-import { CheckCircle, XCircle, Lightbulb, RefreshCw, Clock } from "lucide-react";
+import { CheckCircle, XCircle, Lightbulb, RefreshCw, Clock, Brain } from "lucide-react";
 
 export type QuestionMode = "main" | "retry1" | "retry2_immediate" | "retry2_delayed";
 
@@ -12,6 +12,8 @@ interface QuestionCardProps {
   stepDescription: string | null;
   onAnswer: (answer: string, isCorrect: boolean) => void;
   onHintUsed?: () => void;
+  /** BKT probability for this concept (0–100), shown as confidence badge */
+  priorPKnow?: number;
 }
 
 const modeStyles: Record<QuestionMode, { header: string; icon: React.ReactNode; badge: string }> = {
@@ -37,6 +39,22 @@ const modeStyles: Record<QuestionMode, { header: string; icon: React.ReactNode; 
   },
 };
 
+function pKnowBadgeStyle(p: number) {
+  if (p >= 90) return "bg-green-100 text-green-700 border-green-200";
+  if (p >= 72) return "bg-emerald-100 text-emerald-700 border-emerald-200";
+  if (p >= 52) return "bg-yellow-100 text-yellow-700 border-yellow-200";
+  if (p >= 35) return "bg-orange-100 text-orange-700 border-orange-200";
+  return "bg-red-100 text-red-700 border-red-200";
+}
+
+function pKnowText(p: number): string {
+  if (p >= 90) return "Mastered";
+  if (p >= 72) return "Improving";
+  if (p >= 52) return "Partial";
+  if (p >= 35) return "Developing";
+  return "Needs practice";
+}
+
 export function QuestionCard({
   question,
   retryQuestion,
@@ -45,6 +63,7 @@ export function QuestionCard({
   stepDescription,
   onAnswer,
   onHintUsed,
+  priorPKnow,
 }: QuestionCardProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -100,11 +119,13 @@ export function QuestionCard({
               <span className="text-xs bg-white/20 text-white px-2 py-0.5 rounded-full font-medium">Delayed Check</span>
             )}
           </div>
-          {isMain && (
-            <span className={`text-xs font-semibold px-3 py-1 rounded-full border ${getDifficultyBadge()}`}>
-              {question.difficulty.charAt(0).toUpperCase() + question.difficulty.slice(1)}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {isMain && (
+              <span className={`text-xs font-semibold px-3 py-1 rounded-full border ${getDifficultyBadge()}`}>
+                {question.difficulty.charAt(0).toUpperCase() + question.difficulty.slice(1)}
+              </span>
+            )}
+          </div>
         </div>
         {stepDescription && (
           <p className="text-white/80 text-xs mt-1">{stepDescription}</p>
@@ -113,6 +134,21 @@ export function QuestionCard({
 
       {/* Body */}
       <div className="px-6 py-5">
+
+        {/* BKT concept confidence badge — shown on main questions */}
+        {isMain && priorPKnow !== undefined && (
+          <div className="flex items-center gap-2 mb-4 p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+            <Brain size={14} className="text-slate-400 flex-shrink-0" />
+            <span className="text-xs text-slate-500">
+              <span className="font-medium text-slate-600">{question.conceptTag.replace(/_/g, " ")}</span>
+              {" "}· prior knowledge
+            </span>
+            <span className={`ml-auto text-xs font-bold px-2.5 py-0.5 rounded-full border ${pKnowBadgeStyle(priorPKnow)}`}>
+              {priorPKnow}% · {pKnowText(priorPKnow)}
+            </span>
+          </div>
+        )}
+
         <p className="text-slate-800 text-lg font-medium leading-relaxed mb-5">
           {displayQ.question}
         </p>

@@ -128,16 +128,49 @@ export function ModuleSession({
 
   useEffect(() => () => { if (flashTimerRef.current) clearTimeout(flashTimerRef.current); }, []);
 
-  // Per-question attempt tracking
+  // Per-question attempt tracking (reset each question)
   const hintsUsedRef   = useRef(0);
   const wrongTrialsRef = useRef(0);
   const explanationUsedRef = useRef(false);
   const nextIndexAfterDelayedRef = useRef<number | null>(null);
 
+  // Session-level cumulative tracking (never reset during a session)
+  const sessionStartRef          = useRef(Date.now());
+  const totalHintsRef            = useRef(0);
+  const totalRetriesRef          = useRef(0);
+  const questionsAttemptedRef    = useRef(0);
+
   function resetTracking() {
     hintsUsedRef.current = 0;
     wrongTrialsRef.current = 0;
     explanationUsedRef.current = false;
+  }
+
+  /** Fire-and-forget: send session-end merge payload to the host server */
+  function sendMergePayload(sessionStatus: "completed" | "exited_midway", finalScore: number) {
+    const timeSpent = Math.round((Date.now() - sessionStartRef.current) / 1000);
+    const payload = {
+      student_id: `student_${student.id}`,
+      session_id: `ats_sym_${student.id}_${module.id}_${sessionStartRef.current}`,
+      chapter_id: module.id,
+      timestamp: new Date().toISOString(),
+      session_status: sessionStatus,
+      correct_answers: finalScore,
+      wrong_answers: Math.max(0, questionsAttemptedRef.current - finalScore),
+      questions_attempted: questionsAttemptedRef.current,
+      total_questions: questions.length,
+      hints_used: totalHintsRef.current,
+      total_hints_embedded: questions.length,
+      retry_count: totalRetriesRef.current,
+      time_spent_seconds: timeSpent,
+      topic_completion_ratio: +(finalScore / questions.length).toFixed(3),
+    };
+
+    fetch("/api/session-complete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
   }
 
   const currentQuestion = questions[questionIndex];
@@ -161,6 +194,7 @@ export function ModuleSession({
           onProgressUpdate(nextIdx, currentScore, rest, false);
           return;
         }
+        sendMergePayload("completed", currentScore);
         setPhase({ kind: "complete" });
         onComplete(currentScore, questions.length);
         onProgressUpdate(questions.length, currentScore, [], true);
@@ -190,6 +224,7 @@ export function ModuleSession({
 
   async function handleMainAnswer(_answer: string, isCorrect: boolean) {
     if (phase.kind !== "main") return;
+    questionsAttemptedRef.current += 1;
     if (isCorrect) {
       const newScore = score + 1;
       setScore(newScore);
@@ -202,6 +237,7 @@ export function ModuleSession({
       moveToNext(newScore, questionIndex, pendingChecks, false);
     } else {
       wrongTrialsRef.current += 1;
+      totalRetriesRef.current += 1;
       setPhase({ kind: "retry1" });
     }
   }
@@ -221,6 +257,7 @@ export function ModuleSession({
       moveToNext(score, questionIndex, updated, false);
     } else {
       wrongTrialsRef.current += 1;
+      totalRetriesRef.current += 1;
       setPhase({ kind: "retry2_immediate" });
     }
   }
@@ -278,6 +315,10 @@ export function ModuleSession({
 
   function handleRetry() {
     resetTracking();
+    sessionStartRef.current = Date.now();
+    totalHintsRef.current = 0;
+    totalRetriesRef.current = 0;
+    questionsAttemptedRef.current = 0;
     setPendingChecks([]);
     nextIndexAfterDelayedRef.current = null;
     setQuestionIndex(0);
@@ -288,6 +329,12 @@ export function ModuleSession({
 
   function handleHintUsed() {
     hintsUsedRef.current += 1;
+    totalHintsRef.current += 1;
+  }
+
+  function handleExit() {
+    sendMergePayload("exited_midway", score);
+    onExit();
   }
 
   const totalSteps = questions.length;
@@ -306,12 +353,13 @@ export function ModuleSession({
       <header className="bg-white border-b border-slate-200 px-4 py-4 sticky top-0 z-10 shadow-sm">
         <div className="max-w-xl mx-auto flex items-center gap-4">
           <button
-            onClick={onExit}
+            onClick={handleExit}
             className="flex items-center gap-1.5 text-slate-500 hover:text-slate-800 transition-colors text-sm font-medium"
           >
             <ArrowLeft size={16} />
             Exit
           </button>
+
           <div className="flex-1 min-w-0">
             <p className="text-xs text-slate-400 font-medium uppercase tracking-wide mb-0.5 truncate">
               {module.unit}

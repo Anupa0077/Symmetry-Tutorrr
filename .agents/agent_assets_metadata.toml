@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "Hoq1lYSD54xxS-4Ie4LOd"
+uri = "file://deploy/deploy.tar.gz"
+type = "unspecified"
+title = "ATS Symmetry — Deploy Package (1.6 MB)"

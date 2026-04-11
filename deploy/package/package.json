@@ -1,0 +1,9 @@
+{
+  "name": "ats-symmetry",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Grade 7 Symmetry Adaptive Tutoring System",
+  "scripts": {
+    "start": "node --enable-source-maps ./dist/index.mjs"
+  }
+}
